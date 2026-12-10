@@ -28,6 +28,7 @@ the scanner does not change that. It only saves you from flipping through
 
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/scan.py" universe                       # -> trader/universe.txt
+python3 "${CLAUDE_SKILL_DIR}/scan.py" universe --exchange nasdaq     # Nasdaq-listed stocks only
 python3 "${CLAUDE_SKILL_DIR}/scan.py" daily                          # before the open -> trader/watchlist.json
 python3 "${CLAUDE_SKILL_DIR}/scan.py" daily --symbols TSLA,NVDA,AMD  # or --watchlist FILE, --limit 200
 python3 "${CLAUDE_SKILL_DIR}/scan.py" orb                            # after 9:50 AM ET -> trader/watchlist.json
@@ -73,6 +74,12 @@ On the Oct 19 2026 files this keeps 5,943. The reel said 5,259: that count
 came from an ad hoc filter (names that say common or ordinary, no ADRs). All
 5,259 of those are in this list; the 684 extra are mostly ADRs, closed-end
 funds and partnership units. The Oct 20 files gave 5,942.
+
+**Nasdaq only.** `--exchange nasdaq` (or `"exchange": "nasdaq"` in
+`trader/config.json`) reads `nasdaqlisted.txt` alone, so the list holds only
+stocks listed on the Nasdaq exchange (3,430 on the Dec 9 2026 files, against
+5,910 for every exchange). `daily` and `orb` then scan only those, and
+trader-risk blocks any buy of a ticker that is not on the list.
 
 ## The daily scan (before the open)
 

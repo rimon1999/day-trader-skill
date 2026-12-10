@@ -301,6 +301,33 @@ class DayTradeChecks(unittest.TestCase):
         self.assertIn("extended hours needs a limit order", reasons(res))
 
 
+class NasdaqOnly(unittest.TestCase):
+    def test_entry_off_nasdaq_is_blocked(self):
+        res = check.check([tsla()], cfg(exchange="nasdaq"), now=at(NOW), universe={"AAPL"})
+        self.assertEqual(verdicts(res), ["BLOCK"])
+        self.assertIn("not listed on the Nasdaq exchange", json.dumps(res))
+
+    def test_entry_on_nasdaq_passes(self):
+        res = check.check([tsla()], cfg(exchange="nasdaq"), now=at(NOW), universe={"TSLA", "AAPL"})
+        self.assertEqual(verdicts(res), ["PASS"])
+
+    def test_missing_list_blocks_entries(self):
+        res = check.check([tsla()], cfg(exchange="nasdaq"), now=at(NOW), universe=None)
+        self.assertEqual(verdicts(res), ["BLOCK"])
+        self.assertIn("no Nasdaq list", json.dumps(res))
+
+    def test_off_by_default(self):
+        self.assertEqual(verdicts(check.check([tsla()], cfg(), now=at(NOW))), ["PASS"])
+
+    def test_read_universe(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "u.txt")
+            self.assertIsNone(check.read_universe(p))
+            with open(p, "w") as fh:
+                fh.write("AAPL|Apple Inc.\ntsla|Tesla\n\n")
+            self.assertEqual(check.read_universe(p), {"AAPL", "TSLA"})
+
+
 class Exits(unittest.TestCase):
     PF = {"cash": 2086.56, "positions": [{"ticker": "TSLA", "shares": 8,
                                            "lots": [{"date": TODAY, "shares": 8, "cost": 2913.44}]}]}

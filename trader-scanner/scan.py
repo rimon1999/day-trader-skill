@@ -462,10 +462,14 @@ def parse_symdir(text):
     return rows, created
 
 
-def build_universe(texts):
-    """{filename: text} -> (kept [(SYM, name)], counts, created)."""
+EXCHANGE_FILES = {"all": NASDAQ_FILES, "nasdaq": ("nasdaqlisted.txt",)}
+
+
+def build_universe(texts, files=NASDAQ_FILES):
+    """{filename: text} -> (kept [(SYM, name)], counts, created). files: which lists to read
+    (nasdaqlisted.txt alone = stocks listed on the Nasdaq exchange only)."""
     kept, counts, created = {}, {}, None
-    for fname in NASDAQ_FILES:
+    for fname in files:
         if fname not in texts:
             raise ScanError("missing %s" % fname)
         rows, c = parse_symdir(texts[fname])
@@ -837,10 +841,20 @@ def money(x):
 
 # ---------------------------------------------------------------- commands
 
+def universe_exchange(a):
+    ex = a.exchange or read_config(a.config).get("exchange") or "all"
+    ex = str(ex).lower()
+    if ex not in EXCHANGE_FILES:
+        raise ScanError("exchange must be one of %s, not %r" % (", ".join(sorted(EXCHANGE_FILES)), ex))
+    return ex
+
+
 def cmd_universe(a):
     t0 = time.time()
+    exchange = universe_exchange(a)
+    files = EXCHANGE_FILES[exchange]
     texts = {}
-    for k, fname in enumerate(NASDAQ_FILES):
+    for k, fname in enumerate(files):
         if a.offline:
             p = os.path.join(a.offline, fname)
             if not os.path.exists(p):
@@ -856,7 +870,7 @@ def cmd_universe(a):
                 raise ScanError("nasdaqtrader.com answered HTTP %d for %s" % (e.code, fname))
             except (urllib.error.URLError, OSError) as e:
                 raise ScanError("could not reach nasdaqtrader.com: %s" % getattr(e, "reason", e))
-    kept, counts, created = build_universe(texts)
+    kept, counts, created = build_universe(texts, files)
     if not a.no_write:
         d = os.path.dirname(a.out)
         if d:
@@ -866,13 +880,15 @@ def cmd_universe(a):
                 fh.write("%s|%s\n" % (sym, name))
     dropped = {k: v for k, v in counts.items() if k not in ("keep", "rows")}
     if a.json:
-        print(json.dumps({"count": len(kept), "rows": counts.get("rows", 0), "files_created": created,
+        print(json.dumps({"exchange": exchange, "count": len(kept), "rows": counts.get("rows", 0),
+                          "files_created": created,
                           "dropped": dropped, "out": None if a.no_write else a.out,
                           "seconds": round(time.time() - t0, 1)}, indent=2))
     else:
         print("Nasdaq Trader symbol directories%s: %s rows." % (
             (", files of %s ET" % created) if created else "", "{:,}".format(counts.get("rows", 0))))
-        print("Kept %s US-listed common stocks, ordinary shares and ADRs." % "{:,}".format(len(kept)))
+        print("Kept %s %s common stocks, ordinary shares and ADRs." % (
+            "{:,}".format(len(kept)), "Nasdaq-listed" if exchange == "nasdaq" else "US-listed"))
         print("Dropped: " + ", ".join("%s %s" % ("{:,}".format(v), k)
                                       for k, v in sorted(dropped.items(), key=lambda kv: -kv[1])) + ".")
         if not a.no_write:
@@ -1034,6 +1050,10 @@ def main(argv=None):
     p = sub.add_parser("universe", help="download Nasdaq Trader's lists -> trader/universe.txt")
     p.add_argument("--out", default=DEFAULT_UNIVERSE)
     p.add_argument("--offline", metavar="DIR", help="a folder with nasdaqlisted.txt and otherlisted.txt")
+    p.add_argument("--exchange", choices=sorted(EXCHANGE_FILES),
+                   help="nasdaq = only stocks listed on the Nasdaq exchange; all = every US exchange "
+                        "(default: \"exchange\" in the config, else all)")
+    p.add_argument("--config", default="trader/config.json")
     p.add_argument("--no-write", action="store_true")
     p.add_argument("--pause", type=float, default=PAUSE)
     p.add_argument("--json", action="store_true")
