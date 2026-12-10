@@ -189,6 +189,10 @@ on June 4, 2026 (Regulatory Notice 26-10), and brokers may phase the change
 in until October 20, 2027, so yours may still apply the old rule. If it does,
 set `"pdt_guard": true` and `/trader-risk` counts your day trades.
 
+**Nasdaq only.** Put `"exchange": "nasdaq"` in `trader/config.json` and run
+`scan.py universe` once. The scanner then looks only at stocks listed on the
+Nasdaq exchange, and `/trader-risk` blocks a buy of anything else.
+
 **Congress's trades are public, not inside information.** Members must disclose
 trades over $1,000 within 45 days (the STOCK Act). The Pelosi skill reads those
 public filings the minute they post.

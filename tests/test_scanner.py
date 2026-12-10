@@ -489,6 +489,31 @@ class Cli(unittest.TestCase):
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
 
+    def test_universe_nasdaq_only(self):
+        uni = os.path.join(self.t, "universe.txt")
+        code, text, _ = run(["universe", "--offline", SYMDIR, "--out", uni, "--exchange", "nasdaq"])
+        self.assertEqual(code, 0)
+        self.assertIn("Nasdaq-listed", text)
+        with open(uni, encoding="utf-8") as fh:
+            syms = {ln.split("|")[0] for ln in fh.read().splitlines()}
+        self.assertIn("AAPL", syms)
+        self.assertIn("TSLA", syms)
+        self.assertNotIn("KO", syms)       # NYSE: only in otherlisted.txt
+        self.assertNotIn("BRK.B", syms)
+
+    def test_universe_exchange_from_config(self):
+        conf = os.path.join(self.d, "config.json")
+        with open(conf, "w") as fh:
+            json.dump({"exchange": "nasdaq"}, fh)
+        code, text, _ = run(["universe", "--offline", SYMDIR, "--no-write", "--config", conf, "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(text)["exchange"], "nasdaq")
+        with open(conf, "w") as fh:
+            json.dump({"exchange": "nyse"}, fh)
+        code, _, err = run(["universe", "--offline", SYMDIR, "--no-write", "--config", conf])
+        self.assertEqual(code, 1)
+        self.assertIn("exchange must be one of", err)
+
     def test_universe_daily_orb_end_to_end(self):
         uni = os.path.join(self.t, "universe.txt")
         code, text, _ = run(["universe", "--offline", SYMDIR, "--out", uni])

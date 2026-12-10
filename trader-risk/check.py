@@ -30,6 +30,9 @@ What blocks an order (every order):
 
 What blocks an entry (on top):
 
+  exchange      only with "exchange": "nasdaq": a ticker that is not in the
+                Nasdaq list (trader/universe.txt from scan.py universe
+                --exchange nasdaq), or that list is missing
   blocked       a ticker on your "blocked" list
   size          under min_order_usd, over max_order_usd
   position      the stock would be over max_position_pct of the account
@@ -73,7 +76,7 @@ DEFAULTS = {
     "max_orders_per_day": 10, "min_reward_risk": 1.0, "require_stop": True,
     "no_entries_before": "09:45", "no_entries_after": "15:30", "flat_by": "15:55",
     "paper": True, "blocked": [], "allow_options": False, "allow_margin": False, "allow_short": False,
-    "pdt_guard": False,
+    "pdt_guard": False, "exchange": "all", "universe": "trader/universe.txt",
 }
 ALPACA_FIELDS = ("symbol", "side", "qty", "notional", "type", "time_in_force", "limit_price",
                  "stop_price", "trail_price", "trail_percent", "extended_hours", "client_order_id",
@@ -370,11 +373,14 @@ def day_trades(state, today):
 
 # ---------------------------------------------------------------- the check
 
-def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=None, price_times=None):
+def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=None, price_times=None,
+          universe=None):
     """Pure function. Returns {"results": [...], "pass": n, "block": n, "warnings": [...]}.
 
     now          naive UTC (default: the real clock); its New York date is "today"
-    price_times  {SYM: naive UTC time of that price}; None = every price counts as fresh"""
+    price_times  {SYM: naive UTC time of that price}; None = every price counts as fresh
+    universe     set of tickers allowed for entries when "exchange" is "nasdaq" (trader-scanner's
+                 universe.txt); None = the list is missing, so every entry is blocked"""
     c = dict(DEFAULTS)
     c.update(cfg or {})
     prices = {str(k).upper(): float(v) for k, v in (prices or {}).items() if _f(v)}
@@ -383,6 +389,7 @@ def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=
     today = today or now_et.date().isoformat()
     acct, top_warn = account(c, portfolio, prices)
     blocked = {str(b).upper() for b in c.get("blocked") or []}
+    nasdaq_only = str(c.get("exchange") or "all").lower() == "nasdaq"
     done_today = placed_today(state, today)
     count_today = len(done_today)
     entries_today = [r for r in done_today if rec_is_entry(r)]
@@ -527,7 +534,14 @@ def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=
             later.append("price: no price for %s to size a %s-share order; add it to "
                          "trader/prices.json (trader-alerts: alerts.py quote %s --write)" % (sym, qty, sym))
 
-        # blocked list and size
+        # exchange, blocked list and size
+        if nasdaq_only and kind == "entry":
+            if universe is None:
+                later.append("exchange: \"exchange\" is nasdaq but there is no Nasdaq list at %s; run "
+                             "trader-scanner: scan.py universe --exchange nasdaq" % c.get("universe"))
+            elif sym not in universe:
+                later.append("exchange: %s is not listed on the Nasdaq exchange (your \"exchange\" "
+                             "rule is nasdaq)" % sym)
         if sym in blocked:
             later.append("blocked: %s is on your blocked list" % sym)
         if value is not None:
@@ -765,6 +779,14 @@ def load_prices(pdoc):
     return out, times
 
 
+def read_universe(path):
+    """trader-scanner's universe.txt (one SYMBOL|Name a line) -> set of tickers, or None if missing."""
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        return {ln.split("|")[0].strip().upper() for ln in fh if ln.strip() and not ln.startswith("#")}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Check proposed orders against your limits (trader-risk).")
     ap.add_argument("--orders", default="trader/orders.json")
@@ -792,7 +814,10 @@ def main(argv=None):
         pdoc = read_json(a.prices, "prices", required=False) or {}
         prices, times = load_prices(pdoc)
         state = read_json(a.state, "broker state", required=False)
-        res = check(orders, cfg, portfolio, prices, state, a.today, now, times)
+        universe = None
+        if str(cfg.get("exchange") or "all").lower() == "nasdaq":
+            universe = read_universe(cfg.get("universe") or DEFAULTS["universe"])
+        res = check(orders, cfg, portfolio, prices, state, a.today, now, times, universe)
         if pdoc.get("as_of"):
             res["prices_as_of"] = pdoc["as_of"]
         if not a.no_write:
